@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simple Blood Bank</title>
+<meta name="claude:search" content="A simple blood bank management app. Track units in stock for each blood group, register and search donors, and record blood requests. Shelf of blood bags that fill with stock.">
+<style>
+:root{color-scheme:light;--bg:#f3f6f8;--card:#fff;--ink:#17242d;--line:#cbd6dd;--red:#a3122a;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10181e;--card:#1a252d;--ink:#e8eef2;--line:#354651;--red:#e4566b;--on:#14090b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10181e;--card:#1a252d;--ink:#e8eef2;--line:#354651;--red:#e4566b;--on:#14090b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+h1{margin:0 0 16px;color:var(--red)}
+h2{font-size:1.15rem;margin:28px 0 8px}
+#shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.bag{position:relative;height:100px;border:2px solid var(--line);border-radius:10px 10px 28px 28px;background:var(--card);overflow:hidden;text-align:center;padding-top:10px}
+.bag i{position:absolute;left:0;right:0;bottom:0;background:var(--red);opacity:.3}
+.bag b,.bag span{position:relative;display:block}
+.bag b{font-size:1.5rem}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px;min-width:0}
+button{background:var(--red);border-color:var(--red);color:var(--on);cursor:pointer}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+#msg{min-height:1.5em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Simple Blood Bank</h1>
+<div id="shelf"></div>
+<p id="msg" role="status"></p>
+
+<h2>Register a donor</h2>
+<form id="donorForm">
+  <input name="name" placeholder="Full name" required>
+  <input name="age" type="number" min="18" max="65" placeholder="Age (18–65)" required>
+  <input name="phone" type="tel" pattern="[0-9]{10}" placeholder="10-digit phone" required>
+  <select name="group" required aria-label="Blood group"></select>
+  <button>Add donor</button>
+</form>
+
+<h2>Donors</h2>
+<input id="search" placeholder="Search by name or blood group" style="width:100%">
+<div class="scroll"><table><thead><tr><th>Name</th><th>Group</th><th>Age</th><th>Phone</th><th></th></tr></thead><tbody id="donors"></tbody></table></div>
+
+<h2>Request blood</h2>
+<form id="requestForm">
+  <input name="patient" placeholder="Patient name" required>
+  <select name="group" required aria-label="Blood group"></select>
+  <input name="units" type="number" min="1" placeholder="Units" required>
+  <button>Issue blood</button>
+</form>
+<div class="scroll"><table><thead><tr><th>Patient</th><th>Group</th><th>Units</th><th>Date</th></tr></thead><tbody id="history"></tbody></table></div>
+<p><small>Learning project only. Not for real medical use.</small></p>
+</main>
+
+<script>
+const GROUPS = ["O+","O-","A+","A-","B+","B-","AB+","AB-"];
+const $ = id => document.getElementById(id);
+
+// Load saved data, or start empty
+let data = { stock: {}, donors: [], history: [] };
+try { data = JSON.parse(localStorage.getItem("bloodbank")) || data; } catch (e) {}
+
+function save() {
+  try { localStorage.setItem("bloodbank", JSON.stringify(data)); } catch (e) {}
+}
+
+// Stop typed text from being read as HTML
+function safe(text) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  return d.innerHTML;
+}
+
+function render() {
+  $("shelf").innerHTML = GROUPS.map(g => {
+    const n = data.stock[g] || 0;
+    return `<div class="bag"><i style="height:${Math.min(n * 10, 100)}%"></i><b>${g}</b><span>${n} units</span></div>`;
+  }).join("");
+
+  const q = $("search").value.trim().toLowerCase();
+  const list = data.donors.filter(d =>
+    d.name.toLowerCase().includes(q) || d.group.toLowerCase().startsWith(q));
+  $("donors").innerHTML = list.map(d =>
+    `<tr><td>${safe(d.name)}</td><td>${d.group}</td><td>${d.age}</td><td>${safe(d.phone)}</td>
+     <td><button data-id="${d.id}">Record donation</button></td></tr>`
+  ).join("") || `<tr><td colspan="5">No donors found. Add one above.</td></tr>`;
+
+  $("history").innerHTML = data.history.map(h =>
+    `<tr><td>${safe(h.patient)}</td><td>${h.group}</td><td>${h.units}</td><td>${h.date}</td></tr>`
+  ).join("");
+}
+
+document.querySelectorAll("select").forEach(s => {
+  s.innerHTML = `<option value="">Blood group</option>` + GROUPS.map(g => `<option>${g}</option>`).join("");
+});
+
+$("donorForm").onsubmit = e => {
+  e.preventDefault();
+  const donor = Object.fromEntries(new FormData(e.target));
+  donor.id = Date.now();
+  data.donors.push(donor);
+  $("msg").textContent = "Donor added.";
+  e.target.reset(); save(); render();
+};
+
+// One donation adds one unit to stock
+$("donors").onclick = e => {
+  const donor = data.donors.find(d => d.id == e.target.dataset.id);
+  if (!donor) return;
+  data.stock[donor.group] = (data.stock[donor.group] || 0) + 1;
+  $("msg").textContent = `Added 1 unit of ${donor.group}.`;
+  save(); render();
+};
+
+$("requestForm").onsubmit = e => {
+  e.preventDefault();
+  const r = Object.fromEntries(new FormData(e.target));
+  const units = Number(r.units), have = data.stock[r.group] || 0;
+  if (units > have) {
+    $("msg").textContent = `Not enough ${r.group}. Only ${have} units in stock.`;
+  } else {
+    data.stock[r.group] = have - units;
+    data.history.unshift({ ...r, date: new Date().toLocaleDateString() });
+    $("msg").textContent = `Issued ${units} units of ${r.group}.`;
+    e.target.reset(); save(); render();
+  }
+  $("msg").scrollIntoView({ block: "nearest" });
+};
+
+$("search").oninput = render;
+render();
+</script>
+</body>
+</html>
